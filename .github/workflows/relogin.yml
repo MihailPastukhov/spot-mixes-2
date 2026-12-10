@@ -1,0 +1,40 @@
+name: "Re-login to Spotify"
+
+# Phone-friendly Spotify re-login.
+#  1) Run with the field EMPTY  -> you get an issue (and an email) with the login link.
+#  2) Open the link, press Agree, copy the address the browser shows
+#     (http://127.0.0.1:8888/callback?code=...), run again with it pasted in.
+
+on:
+  workflow_dispatch:
+    inputs:
+      redirect_url:
+        description: "Empty = send me the login link. Otherwise paste the whole address from the browser (http://127.0.0.1:8888/callback?code=...)"
+        required: false
+        default: ""
+
+concurrency:
+  group: spotify-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  relogin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get code
+        run: git clone --depth 1 "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+
+      - name: Re-login
+        env:
+          REDIRECT_URL: ${{ inputs.redirect_url }}
+          SPOTIPY_CLIENT_ID: ${{ secrets.SPOTIPY_CLIENT_ID }}
+          SPOTIPY_CLIENT_SECRET: ${{ secrets.SPOTIPY_CLIENT_SECRET }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: python3 ci/automation.py relogin

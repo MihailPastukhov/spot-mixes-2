@@ -29,8 +29,14 @@ os.environ.setdefault("SPOTIPY_REDIRECT_URI", "http://127.0.0.1:8888/callback")
 if CACHE.exists():
     CACHE.unlink()  # force a fresh login with the current permissions
 
-auth = SpotifyOAuth(scope=SCOPES, cache_path=str(CACHE), open_browser=True)
+auth = SpotifyOAuth(scope=SCOPES, cache_path=str(CACHE), open_browser=True, show_dialog=True)
 user = Spotify(auth_manager=auth).current_user()
+
+# Record the login date so the Health check can warn before the 6-month expiry.
+import json, time
+token = json.loads(CACHE.read_text())
+token["authorized_at"] = int(time.time())
+CACHE.write_text(json.dumps(token))
 
 print(f"\nLogged in as: {user.get('display_name') or user['id']}")
 print("\nCopy EVERYTHING between the lines into the GitHub secret SPOTIFY_TOKEN_CACHE:\n")

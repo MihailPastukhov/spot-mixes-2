@@ -9,7 +9,7 @@ $scope = "user-follow-read user-library-read playlist-read-private playlist-read
 
 Start-Process ("https://accounts.spotify.com/authorize?response_type=code&client_id=$id" +
   "&redirect_uri=" + [uri]::EscapeDataString($redirect) +
-  "&scope=" + [uri]::EscapeDataString($scope))
+  "&scope=" + [uri]::EscapeDataString($scope) + "&show_dialog=true")
 
 Write-Host "Agree in the browser. The page will then fail to load - that is expected."
 $url  = Read-Host "Paste the FULL address from the browser address bar"
@@ -22,5 +22,6 @@ $token = Invoke-RestMethod -Method Post -Uri "https://accounts.spotify.com/api/t
   -Body @{ grant_type = "authorization_code"; code = $code; redirect_uri = $redirect }
 
 $token | Add-Member -NotePropertyName expires_at -NotePropertyValue 0
+$token | Add-Member -NotePropertyName authorized_at -NotePropertyValue ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
 $token | ConvertTo-Json -Compress | Set-Clipboard
 Write-Host "Done. Token copied to clipboard - paste it into the SPOTIFY_TOKEN_CACHE secret." -ForegroundColor Green

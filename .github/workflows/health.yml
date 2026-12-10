@@ -1,0 +1,30 @@
+name: "Health check"
+
+# Daily: warns via an issue (+ email) 30/14/7/3/2/1 days before the Spotify login
+# or the GH_PAT token expires, so nothing breaks unnoticed (e.g. on holiday).
+
+on:
+  schedule:
+    - cron: "43 6 * * *"   # ~07:43 Warsaw in winter
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get code
+        run: git clone --depth 1 "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+
+      - name: Check logins
+        env:
+          TOKEN_CACHE: ${{ secrets.SPOTIFY_TOKEN_CACHE }}
+          SPOTIPY_CLIENT_ID: ${{ secrets.SPOTIPY_CLIENT_ID }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: python3 ci/automation.py health

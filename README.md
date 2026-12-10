@@ -1,96 +1,101 @@
 # spot-mixes-2
 
-Два плейлиста в Spotify, которые сами обновляются каждую ночь через GitHub Actions:
+Два плейлиста в Spotify, которые сами обновляются каждую ночь через GitHub Actions. Сервер не нужен.
 
-| Плейлист | Откуда артисты | Workflow | Время (Варшава, зима) |
+| Плейлист | Откуда артисты | Workflow | Сборка (Варшава, зима) |
 | --- | --- | --- | --- |
-| **Mix · Liked Songs** | все артисты из «Любимых треков» | `liked.yml` | ~04:17 |
-| **Mix · Following** | артисты, на которых вы подписаны | `following.yml` | ~04:47 |
+| **Mix · Liked Songs** | все артисты из «Любимых треков» | `liked.yml` | ~04:17, повтор ~07:17 |
+| **Mix · Following** | артисты, на которых вы подписаны | `following.yml` | ~04:47, повтор ~07:47 |
 
-От каждого артиста берутся 3 случайных трека, всего до 200. Плейлисты публичные: их можно открыть в семейной группе и в Android Auto.
+От каждого артиста берутся 3 случайных трека, всего до 200. Плейлисты публичные, поэтому их видно в семейной группе и в Android Auto.
 
-Основано на [bodiug/spotify-dna](https://github.com/bodiug/spotify-dna) (MIT), добавлен режим `--artist-source`.
+Основано на [bodiug/spotify-dna](https://github.com/bodiug/spotify-dna) (MIT).
 
 ---
 
-## Настройка (один раз)
+## Как устроена автоматика
+
+| Что | Как работает |
+| --- | --- |
+| **Ночная сборка** | Пересобирает оба плейлиста. Если сборка упала, через 3 часа запускается повтор. Если всё прошло нормально, повтор ничего не делает. |
+| **Сбой** | Открывается задача (Issue) с причиной и инструкцией, GitHub присылает письмо. Плейлист остаётся прежним. Задача закрывается сама после первой удачной сборки. |
+| **Токен Spotify** | Если Spotify выдал новый токен, он автоматически сохраняется в секрет. |
+| **Срок входа (6 месяцев)** | Ежедневный **Health check** создаёт задачу за 30 дней до срока и пишет напоминания за 14, 7, 3, 2 и 1 день. Тот же контроль действует для `GH_PAT`. |
+| **Повторный вход** | Workflow **Re-login to Spotify** — с телефона, без компьютера. |
+
+> Spotify требует входить заново раз в 6 месяцев, отменить это нельзя.
+> **Перед отпуском:** если до срока меньше двух месяцев, обновите вход заранее.
+
+---
+
+## Повторный вход с телефона (~1 минута)
+
+1. **Actions → Re-login to Spotify → Run workflow**, поле оставьте **пустым**. Придёт задача со ссылкой (и письмо).
+   Если пришло напоминание о сроке, ссылка уже лежит в нём.
+2. Откройте ссылку и нажмите «Согласен». Страница **не загрузится**, так и должно быть. Скопируйте **весь адрес** из адресной строки (`http://127.0.0.1:8888/callback?code=...`).
+3. **Re-login to Spotify → Run workflow**, вставьте адрес в поле и запустите. Готово: новый срок — 6 месяцев.
+
+Адрес одноразовый и действует несколько минут. Если шаг 3 упал с `invalid_grant`, начните с шага 1.
+
+---
+
+## Настройка с нуля
 
 ### 1. Приложение в Spotify
+<https://developer.spotify.com/dashboard> → **Create app** → Redirect URI `http://127.0.0.1:8888/callback`, API **Web API** → **Settings**: скопируйте **Client ID** и **Client Secret**.
 
-1. Откройте <https://developer.spotify.com/dashboard> и нажмите **Create app**.
-2. Redirect URI: `http://127.0.0.1:8888/callback`. API: **Web API**.
-3. В **Settings** скопируйте **Client ID** и **Client Secret**.
+### 2. GitHub-токен `GH_PAT`
+Нужен, чтобы автоматика могла обновлять секрет со входом в Spotify.
 
-### 2. Вход на компьютере (нужен [uv](https://docs.astral.sh/uv/))
+<https://github.com/settings/personal-access-tokens/new> (Fine-grained):
+- **Expiration:** 1 год (Health check предупредит заранее)
+- **Repository access:** Only select repositories → `spot-mixes-2`
+- **Permissions → Repository → Secrets:** Read and write
+- **Generate token** → скопируйте
 
-Склонируйте или скачайте этот репозиторий, затем в его папке выполните:
+### 3. Секреты
+**Settings → Secrets and variables → Actions → New repository secret**
 
-**Windows (PowerShell)**
-```powershell
-$env:SPOTIPY_CLIENT_ID="..."
-$env:SPOTIPY_CLIENT_SECRET="..."
-uv run login.py
-```
-
-**Mac / Linux**
-```bash
-export SPOTIPY_CLIENT_ID="..."
-export SPOTIPY_CLIENT_SECRET="..."
-uv run login.py
-```
-
-Откроется браузер, разрешите доступ. Скрипт выведет текст между линиями, скопируйте его.
-
-**Если Windows блокирует uv/Python (Smart App Control)**: скачайте `login.ps1` и выполните в PowerShell
-
-```powershell
-powershell -ExecutionPolicy Bypass -File login.ps1
-```
-
-Он спросит Client ID и Secret, откроет вход в Spotify, попросит вставить адрес из браузера (страница не откроется — так и должно быть) и скопирует токен в буфер обмена.
-
-### 3. Секреты на GitHub
-
-**Settings → Secrets and variables → Actions → New repository secret**:
-
-| Имя | Значение |
+| Name | Значение |
 | --- | --- |
 | `SPOTIPY_CLIENT_ID` | Client ID |
 | `SPOTIPY_CLIENT_SECRET` | Client Secret |
-| `SPOTIFY_TOKEN_CACHE` | текст из шага 2 |
+| `GH_PAT` | токен из шага 2 |
+| `SPOTIFY_TOKEN_CACHE` | заполняется **автоматически**: запустите **Re-login to Spotify** (раздел выше) |
+
+Вход можно выполнить и с компьютера: `login.ps1` (Windows, без Python) или `uv run login.py`. Скрипт выведет текст для секрета `SPOTIFY_TOKEN_CACHE`.
 
 ### 4. Первый запуск
-
-**Actions → Mix: Liked Songs → Run workflow**, затем то же для **Mix: Following**.
-Плейлисты появятся у вас в «Медиатеке».
+**Actions → Mix: Liked Songs → Run workflow**, затем то же для **Mix: Following** и **Health check**.
 
 ---
 
 ## Семейная группа
 
-1. В Spotify откройте плейлист → **⋯ → Поделиться → Скопировать ссылку**.
-2. Отправьте ссылку членам семьи. Им достаточно нажать **«Добавить в медиатеку»**.
-3. Делается один раз: плейлист остаётся тем же, меняется только его содержимое, поэтому обновления видны всем автоматически.
-
-Членам семьи **не нужно** ничего настраивать или входить в приложение разработчика.
+Откройте плейлист → **⋯ → Поделиться → Скопировать ссылку** и отправьте её членам семьи. Им нужно один раз нажать **«Добавить в медиатеку»**. Плейлист остаётся тем же, меняется только содержимое, поэтому обновления видны всем.
 
 ## Настройки
 
-Параметры задаются в `liked.yml` / `following.yml`, в блоке `with:`:
+`liked.yml` / `following.yml`, блок `with:`:
 
 ```yaml
-with:
-  artist_source: liked        # followed | liked | both
-  playlist_name: "Mix · Liked Songs"
-  tracks_per_artist: 3
-  max_tracks: 200
-  market: PL
+artist_source: liked        # followed | liked | both
+playlist_name: "Mix · Liked Songs"
+tracks_per_artist: 3        # можно добавить
+max_tracks: 200             # можно добавить
+market: PL                  # можно добавить
 ```
 
-Время запуска задаётся строкой `cron` (в UTC).
+Время запуска задаётся строками `cron` (UTC).
 
-## Если что-то сломалось
+## Файлы
 
-- **Ошибка входа / `invalid_grant`**: снова выполните `uv run login.py` и обновите секрет `SPOTIFY_TOKEN_CACHE`.
-- **`QUOTA_EXCEEDED` / 429**: сработали лимиты Spotify. Подождите сутки или уменьшите `max_tracks`.
-- **Workflow перестал запускаться**: GitHub отключает расписание после 60 дней без изменений в репозитории. Включите его обратно во вкладке Actions.
+| Файл | Назначение |
+| --- | --- |
+| `spotify_dna.py` | сборка плейлиста |
+| `ci/automation.py` | токены, повторный вход, напоминания, задачи о сбоях |
+| `.github/workflows/_build.yml` | общий шаг сборки |
+| `liked.yml`, `following.yml` | расписание двух миксов |
+| `relogin.yml` | вход с телефона |
+| `health.yml` | ежедневная проверка сроков |
+| `login.ps1`, `login.py` | вход с компьютера |

@@ -2,12 +2,17 @@ name: "Mix: Following"
 
 on:
   schedule:
-    - cron: "47 3 * * *"   # daily, 30 min after the Liked Songs mix
+    - cron: "47 3 * * *"   # nightly build (~04:47 Warsaw in winter)
+    - cron: "47 6 * * *"   # safety retry: only rebuilds if the nightly run failed
   workflow_dispatch:
 
 concurrency:
   group: spotify-api
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   following:
@@ -16,3 +21,6 @@ jobs:
     with:
       artist_source: followed
       playlist_name: "Mix · Following"
+      # Scheduled runs skip if the playlist is fresher than 20h (so the retry is a no-op
+      # after a good night). Manual runs always rebuild.
+      min_playlist_age_hours: ${{ github.event_name == 'schedule' && 20 || 0 }}
