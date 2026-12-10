@@ -901,7 +901,7 @@ async def main():
     auth_manager = SpotifyOAuth(
         scope=SCOPES,
         cache_path=args.cache_file,
-        open_browser=True,
+        open_browser=sys.stdin.isatty(),
     )
     spotify = spotipy.Spotify(
         auth_manager=auth_manager,

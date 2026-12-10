@@ -49,8 +49,31 @@ jobs:
             exit 1
           fi
           printf '%s' "$TOKEN_CACHE" > "$HOME/.spotify-dna-cache"
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, ".")
+          from spotify_dna import SCOPES
+          path = os.path.expanduser("~/.spotify-dna-cache")
+          try:
+              tok = json.load(open(path, encoding="utf-8-sig"))
+          except Exception as e:
+              print(f"::error::SPOTIFY_TOKEN_CACHE is not valid JSON ({e}). Paste the whole text from the login step again.")
+              sys.exit(1)
+          if not tok.get("refresh_token"):
+              print("::error::SPOTIFY_TOKEN_CACHE has no refresh_token. Redo the login step and update the secret.")
+              sys.exit(1)
+          missing = set(SCOPES.split()) - set(str(tok.get("scope", "")).split())
+          if missing:
+              print(f"::error::Token is missing permissions: {' '.join(sorted(missing))}. Redo the login step (with the current scope list) and update the secret.")
+              sys.exit(1)
+          # rewrite without BOM, ensure refresh happens on first use
+          tok.setdefault("expires_at", 0)
+          json.dump(tok, open(path, "w"))
+          print("Token looks OK.")
+          PY
 
       - name: Rebuild "${{ inputs.playlist_name }}"
+        timeout-minutes: 15
         env:
           SPOTIPY_CLIENT_ID: ${{ secrets.SPOTIPY_CLIENT_ID }}
           SPOTIPY_CLIENT_SECRET: ${{ secrets.SPOTIPY_CLIENT_SECRET }}
