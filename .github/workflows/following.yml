@@ -1,0 +1,18 @@
+name: "Mix: Following"
+
+on:
+  schedule:
+    - cron: "47 3 * * *"   # daily, 30 min after the Liked Songs mix
+  workflow_dispatch:
+
+concurrency:
+  group: spotify-api
+  cancel-in-progress: false
+
+jobs:
+  following:
+    uses: ./.github/workflows/_build.yml
+    secrets: inherit
+    with:
+      artist_source: followed
+      playlist_name: "Mix · Following"
