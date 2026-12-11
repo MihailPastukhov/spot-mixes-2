@@ -333,8 +333,8 @@ def cmd_relogin():
     log(f"New Spotify login saved. Valid until about {until}.")
     for key in ("spotify-login", "spotify-login-link"):
         close_issue(key, f"✅ Вход обновлён. Следующий раз — примерно до **{until}**.")
-    close_issue("mix-failed-liked", "✅ Вход обновлён — следующая сборка должна пройти.")
-    close_issue("mix-failed-followed", "✅ Вход обновлён — следующая сборка должна пройти.")
+    for source in ("liked", "followed", "both"):
+        close_issue(f"mix-failed-{source}", "✅ Вход обновлён — следующая сборка должна пройти.")
     return 0
 
 
