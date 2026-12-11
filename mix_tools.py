@@ -92,3 +92,35 @@ def arrange_tracks(tracks, rng=None):
     if len(tracks) < 2:
         return list(tracks)
     return _pick_opener(_fix_adjacent(_spread(tracks, rng)))
+
+
+SOURCE_LABELS = {
+    "followed": "артисты из подписок",
+    "liked": "артисты из любимых треков",
+    "both": "подписки и любимые треки",
+}
+
+
+def plural_ru(n, one, few, many):
+    """1 трек, 2 трека, 5 треков."""
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
+def build_description(artist_source, tracks, when):
+    """
+    E.g. 'Обновлено 11.12 · 187 треков · 62 артиста · артисты из любимых треков'.
+    Spotify allows up to 300 characters.
+    """
+    n_tracks = len(tracks)
+    n_artists = len({primary_artist(t) for t in tracks})
+    parts = [
+        f"Обновлено {when:%d.%m}",
+        f"{n_tracks} {plural_ru(n_tracks, 'трек', 'трека', 'треков')}",
+        f"{n_artists} {plural_ru(n_artists, 'артист', 'артиста', 'артистов')}",
+        SOURCE_LABELS.get(artist_source, artist_source),
+    ]
+    return " · ".join(parts)[:300]
