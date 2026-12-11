@@ -1,6 +1,7 @@
 name: "Health check"
 
-# Daily: warns via an issue (+ email) 30/14/7/3/2/1 days before the Spotify login
+# Daily: warns via an issue (+ email) 30/14/7/3/2/1 days before any Spotify login
+# (yours and every family member's)
 # or the GH_PAT token expires, so nothing breaks unnoticed (e.g. on holiday).
 
 on:
@@ -24,7 +25,7 @@ jobs:
 
       - name: Check logins
         env:
-          TOKEN_CACHE: ${{ secrets.SPOTIFY_TOKEN_CACHE }}
+          ALL_SECRETS: ${{ toJSON(secrets) }}
           SPOTIPY_CLIENT_ID: ${{ secrets.SPOTIPY_CLIENT_ID }}
           GH_PAT: ${{ secrets.GH_PAT }}
         run: python3 ci/automation.py health

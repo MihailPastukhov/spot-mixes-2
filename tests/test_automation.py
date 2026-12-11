@@ -44,10 +44,11 @@ class FakeGitHub:
             return self.pat_status, headers, {}
         return 200, {}, {}
 
-    def set_secret(self, value):
+    def set_secret(self, name, value):
         import os
         if not os.environ.get("GH_PAT"):
             return False
+        self.secret_name = name
         self.secret = json.loads(value)
         return True
 
@@ -63,6 +64,10 @@ def gh(monkeypatch, tmp_path):
     monkeypatch.setattr(a, "OWNER", "me")
     monkeypatch.setenv("SPOTIPY_CLIENT_ID", "cid")
     monkeypatch.setenv("GH_PAT", "pat")
+    monkeypatch.delenv("ALL_SECRETS", raising=False)
+    monkeypatch.delenv("MEMBER", raising=False)
+    monkeypatch.setattr(a, "spotify_me", lambda token: {"id": "owner_id", "display_name": "Owner"})
+    monkeypatch.setattr(a, "FAMILY_FILE", tmp_path / "family.json")
     return fake
 
 
@@ -100,8 +105,15 @@ def test_save_keeps_login_date_when_token_rotates(gh, monkeypatch):
     assert gh.secret["authorized_at"] == 111
 
 
-def test_save_unchanged_token_is_noop(gh, monkeypatch):
+def test_save_backfills_spotify_account(gh, monkeypatch):
     monkeypatch.setenv("TOKEN_CACHE", json.dumps({**BASE, "authorized_at": 111}))
+    a.cmd_restore()
+    assert a.cmd_save() == 0
+    assert gh.secret["user_id"] == "owner_id" and gh.secret["authorized_at"] == 111
+
+
+def test_save_unchanged_token_is_noop(gh, monkeypatch):
+    monkeypatch.setenv("TOKEN_CACHE", json.dumps({**BASE, "authorized_at": 111, "user_id": "owner_id"}))
     a.cmd_restore()
     assert a.cmd_save() == 0
     assert gh.secret is None

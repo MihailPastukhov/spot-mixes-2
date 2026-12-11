@@ -24,7 +24,7 @@ def test_every_mix_uses_shared_build_with_its_source():
 
 def test_mix_schedules_do_not_overlap():
     times = []
-    for file in MIXES:
+    for file in [*MIXES, "family.yml"]:
         wf = load(file)
         # PyYAML reads the 'on' key as True
         times += [c["cron"] for c in wf[True]["schedule"]]
@@ -34,3 +34,18 @@ def test_mix_schedules_do_not_overlap():
 def test_all_workflow_files_parse():
     for f in glob.glob(".github/workflows/*.yml"):
         assert yaml.safe_load(open(f, encoding="utf-8"))
+
+
+def test_family_workflow_calls_build_per_member():
+    wf = load("family.yml")
+    mix = wf["jobs"]["mix"]
+    assert mix["uses"] == "./.github/workflows/_build.yml"
+    assert mix["strategy"]["max-parallel"] == 1
+    assert mix["with"]["member"] == "${{ matrix.member.id }}"
+    assert "member" in load("_build.yml")[True]["workflow_call"]["inputs"]
+
+
+def test_member_token_and_cache_are_per_person():
+    build = open(".github/workflows/_build.yml", encoding="utf-8").read()
+    assert "SPOTIFY_TOKEN_CACHE_{0}" in build
+    assert build.count("state-${{ inputs.member || 'me' }}") == 3
