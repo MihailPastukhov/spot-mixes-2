@@ -19,6 +19,10 @@ on:
       market:
         type: string
         default: PL
+      history_days:
+        description: "Don't repeat tracks played within this many days (0 = off)"
+        type: number
+        default: 7
       min_playlist_age_hours:
         description: "Skip if the playlist was rebuilt more recently than this (0 = always rebuild)"
         type: number
@@ -46,6 +50,14 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet spotipy==2.26.0
 
+      # Mix memory (recently played tracks) survives between runs in the Actions cache.
+      - name: Restore mix memory
+        uses: actions/cache/restore@v4
+        with:
+          path: .state
+          key: state-${{ inputs.artist_source }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-${{ inputs.artist_source }}-
+
       - name: Restore Spotify login
         id: restore
         env:
@@ -67,7 +79,16 @@ jobs:
             --max-tracks ${{ inputs.max_tracks }} \
             --market "${{ inputs.market }}" \
             --min-playlist-age-hours ${{ inputs.min_playlist_age_hours }} \
+            --history-file ".state/history-$ARTIST_SOURCE.json" \
+            --history-days ${{ inputs.history_days }} \
             --public < /dev/null 2>&1 | tee run.log
+
+      - name: Save mix memory
+        if: always() && hashFiles('.state/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .state
+          key: state-${{ inputs.artist_source }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save refreshed Spotify login
         if: always() && steps.restore.outcome == 'success'
