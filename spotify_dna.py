@@ -29,7 +29,15 @@ import spotipy
 from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOAuth
 
-from mix_tools import SOURCE_LABELS, arrange_tracks, build_description
+from mix_tools import (
+    SOURCE_LABELS,
+    arrange_tracks,
+    build_description,
+    load_history,
+    recent_track_ids,
+    save_history,
+    update_history,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -367,13 +375,15 @@ def weighted_sample_without_replacement(items, weights, count):
     return chosen
 
 
-def search_artist_tracks(spotify, artist, count=1, market="US", limit=10):
+def search_artist_tracks(spotify, artist, count=1, market="US", limit=10, exclude_ids=None, max_pages=3):
     """
     Searches tracks by artist name and keeps only exact artist ID matches.
 
     Less popular tracks are weighted higher, so results skew toward deep cuts
-    over the artist's most popular hits.
+    over the artist's most popular hits. Tracks in `exclude_ids` (recently
+    played) are skipped; they are used only if the artist has nothing else.
     """
+    exclude_ids = exclude_ids or set()
     artist_name = artist.get("name", "")
     tracks = []
     offset = 0
@@ -395,11 +405,21 @@ def search_artist_tracks(spotify, artist, count=1, market="US", limit=10):
             if (track.get("duration_ms") or 0) >= MIN_TRACK_DURATION_MS
             and any(a.get("id") == artist["id"] for a in track.get("artists", []))
         )
-        if len(tracks) >= count or not items or not page.get("next"):
+        fresh_found = sum(1 for t in tracks if t.get("id") not in exclude_ids)
+        pages = offset // limit + 1
+        if fresh_found >= count or not items or not page.get("next"):
+            break
+        if exclude_ids and pages >= max_pages:
             break
         offset += limit
-    weights = [max(1, 101 - track.get("popularity", 50)) for track in tracks]
-    return weighted_sample_without_replacement(tracks, weights, count)
+    fresh = [t for t in tracks if t.get("id") not in exclude_ids]
+    repeats = [t for t in tracks if t.get("id") in exclude_ids]
+    weight = lambda t: max(1, 101 - (t.get("popularity") or 50))
+    picked = weighted_sample_without_replacement(fresh, [weight(t) for t in fresh], count)
+    if len(picked) < count:
+        picked += weighted_sample_without_replacement(
+            repeats, [weight(t) for t in repeats], count - len(picked))
+    return picked
 
 
 def choose_random_artist_tracks(
@@ -414,6 +434,7 @@ def choose_random_artist_tracks(
     album_cache_lock=None,
     album_cache_ttl_days=30,
     album_cache_stats=None,
+    exclude_ids=None,
 ):
     """
     Chooses random tracks from random albums or singles by an artist.
@@ -441,6 +462,7 @@ def choose_random_artist_tracks(
             count=count,
             market=market,
             limit=search_results,
+            exclude_ids=exclude_ids,
         )
 
     selected_tracks = []
@@ -483,7 +505,7 @@ def choose_random_artist_tracks(
 
         for track in tracks:
             track_id = track.get("id")
-            if not track_id or track_id in seen_track_ids:
+            if not track_id or track_id in seen_track_ids or track_id in (exclude_ids or ()):
                 continue
 
             seen_track_ids.add(track_id)
@@ -506,6 +528,7 @@ async def get_random_artist_tracks(
     album_cache_lock=None,
     album_cache_ttl_days=30,
     album_cache_stats=None,
+    exclude_ids=None,
 ):
     """
     Fetches a number of random tracks for a given artist asynchronously.
@@ -524,6 +547,7 @@ async def get_random_artist_tracks(
             album_cache_lock,
             album_cache_ttl_days,
             album_cache_stats,
+            exclude_ids,
         )
     except Exception as e:
         if isinstance(e, SpotifyException):
@@ -647,6 +671,27 @@ def get_or_create_playlist(spotify, user_id, name, description, public=False):
         description=description,
     )
     return playlist, False
+
+
+def fetch_playlist_track_ids(spotify, playlist_id, limit=100):
+    """IDs of the tracks currently in the playlist (yesterday's mix)."""
+    ids, offset = set(), 0
+    while True:
+        result = spotify_call(
+            "GET /v1/playlists/{playlist_id}/tracks",
+            spotify.playlist_items,
+            playlist_id,
+            fields="items(track(id)),next",
+            limit=limit,
+            offset=offset,
+        )
+        items = result.get("items", [])
+        ids.update((item.get("track") or {}).get("id") for item in items)
+        if not result.get("next") or not items:
+            break
+        offset += limit
+    ids.discard(None)
+    return ids
 
 
 def update_description(spotify, playlist, args, tracks):
@@ -816,6 +861,17 @@ def parse_arguments():
         type=parse_status_forcelist,
         default=parse_status_forcelist(DEFAULT_STATUS_FORCELIST),
         help=f"Comma-separated HTTP status codes Spotipy should retry; default: {DEFAULT_STATUS_FORCELIST}",
+    )
+    parser.add_argument(
+        "--history-file",
+        default=None,
+        help="JSON file remembering recently played tracks (enables no-repeat mode)",
+    )
+    parser.add_argument(
+        "--history-days",
+        type=int,
+        default=7,
+        help="Don't repeat tracks played within this many days (with --history-file)",
     )
     parser.add_argument(
         "--timezone",
@@ -1033,6 +1089,22 @@ async def main():
             args.concurrency,
         )
 
+    exclude_ids = set()
+    history = {}
+    if args.history_file and args.history_days > 0:
+        history = await asyncio.to_thread(load_history, args.history_file)
+        exclude_ids |= recent_track_ids(history, time.time(), args.history_days)
+        logger.info(f"History: {len(exclude_ids)} track(s) from the last {args.history_days} day(s)")
+    if exists:
+        try:
+            current_ids = await asyncio.to_thread(fetch_playlist_track_ids, spotify, playlist["id"])
+        except SpotifyException as e:
+            if is_spotify_rate_limit_error(e):
+                exit_after_rate_limit(e)
+            exit_after_spotify_api_error(e)
+        exclude_ids |= current_ids
+        logger.info(f"Avoiding {len(exclude_ids)} recently played track(s)")
+
     album_cache = {}
     album_cache_lock = threading.Lock()
     album_cache_stats = {"hits": 0, "misses": 0}
@@ -1061,6 +1133,7 @@ async def main():
             album_cache_lock,
             args.album_cache_ttl_days,
             album_cache_stats,
+            exclude_ids,
         )))
 
     for _ in range(min(args.concurrency, len(followed_artists))):
@@ -1127,6 +1200,12 @@ async def main():
             exit_after_spotify_api_error(e)
         logger.info(f"\nDone! Added {len(track_uris)} tracks to playlist '{playlist['name']}'")
         await asyncio.to_thread(update_description, spotify, playlist, args, all_tracks)
+        if args.history_file:
+            history = update_history(
+                history, [t.get("id") for t in all_tracks], time.time(), max(args.history_days, 1))
+            await asyncio.to_thread(save_history, args.history_file, history)
+            repeats = sum(1 for t in all_tracks if t.get("id") in exclude_ids)
+            logger.info(f"History saved ({len(history)} track(s)); repeats in this mix: {repeats}")
     else:
         logger.info("No tracks found to add to the playlist.")
 

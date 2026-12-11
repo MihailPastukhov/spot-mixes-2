@@ -124,3 +124,42 @@ def build_description(artist_source, tracks, when):
         SOURCE_LABELS.get(artist_source, artist_source),
     ]
     return " · ".join(parts)[:300]
+
+
+# ------------------------------------------------------------------ history
+
+def load_history(path):
+    """{track_id: unix time it was last put in the playlist}; empty if missing/broken."""
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return {str(k): float(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def recent_track_ids(history, now, days):
+    cutoff = now - days * 86400
+    return {track_id for track_id, ts in history.items() if ts >= cutoff}
+
+
+def update_history(history, track_ids, now, days):
+    """Drops entries older than `days` and stamps the new tracks with `now`."""
+    cutoff = now - days * 86400
+    fresh = {k: v for k, v in history.items() if v >= cutoff}
+    fresh.update({track_id: now for track_id in track_ids if track_id})
+    return fresh
+
+
+def save_history(path, history):
+    import json
+    import os
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(history, f)
+    os.replace(tmp, path)
+

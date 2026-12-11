@@ -2,3 +2,4 @@
 .spotify-dna-album-cache.json
 __pycache__/
 .pytest_cache/
+.state/
