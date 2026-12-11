@@ -91,6 +91,7 @@ jobs:
             --track-source "${{ inputs.track_source }}" \
             --album-cache-file ".state/albums.json" \
             --album-fetch-budget ${{ inputs.album_fetch_budget }} \
+            --album-attempts 2 \
             --history-days ${{ inputs.history_days }} \
             --public < /dev/null 2>&1 | tee run.log
 
