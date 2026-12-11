@@ -654,9 +654,9 @@ def update_description(spotify, playlist, args, tracks):
     Writes 'Обновлено 11.12 · N треков · M артистов' to the playlist. A failure
     here only logs a warning: the tracks are already in place.
     """
-    when = datetime.now(ZoneInfo(args.timezone))
-    description = build_description(args.artist_source, tracks, when)
     try:
+        when = datetime.now(ZoneInfo(args.timezone))
+        description = build_description(args.artist_source, tracks, when)
         spotify_call(
             "PUT /v1/playlists/{playlist_id}",
             spotify.playlist_change_details,

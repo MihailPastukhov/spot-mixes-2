@@ -56,3 +56,9 @@ def test_update_description_failure_is_not_fatal():
 
 def test_timezone_option():
     assert args("--timezone", "UTC").timezone == "UTC"
+
+
+def test_bad_timezone_is_not_fatal():
+    spotify = FakeSpotify()
+    dna.update_description(spotify, {"id": "p1"}, args("--timezone", "Mars/Olympus"), tracks(["a"]))
+    assert spotify.calls == []
