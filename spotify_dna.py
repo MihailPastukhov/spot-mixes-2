@@ -247,13 +247,18 @@ def save_album_cache(path, cache):
         logger.debug(f"Couldn't write album cache: {e}")
 
 
-def get_cached_artist_albums(spotify, artist, market, cache, cache_lock, ttl_days, cache_stats=None):
+def get_cached_artist_albums(spotify, artist, market, cache, cache_lock, ttl_days, cache_stats=None,
+                             fetch_budget=None):
     """
     Returns an artist's albums/singles, from cache when fresh enough.
 
     Caching only the album list (not which track gets picked) keeps track
     selection random on every run while skipping the artist_albums request
     for artists already seen within `ttl_days`.
+
+    `fetch_budget` ({"left": n}) caps how many uncached album lists one run may
+    fetch; when it runs out this returns None and the caller falls back to
+    search. The cache fills up over a few runs without hitting rate limits.
     """
     key = f"{artist['id']}:{market}"
     caching_enabled = cache is not None and ttl_days > 0
@@ -266,6 +271,12 @@ def get_cached_artist_albums(spotify, artist, market, cache, cache_lock, ttl_day
                 cache_stats["hits"] += 1
         if fresh:
             return entry["albums"]
+
+    if fetch_budget is not None:
+        with cache_lock:
+            if fetch_budget["left"] <= 0:
+                return None
+            fetch_budget["left"] -= 1
 
     album_page = fetch_artist_album_page(
         spotify,
@@ -435,6 +446,7 @@ def choose_random_artist_tracks(
     album_cache_ttl_days=30,
     album_cache_stats=None,
     exclude_ids=None,
+    album_fetch_budget=None,
 ):
     """
     Chooses random tracks from random albums or singles by an artist.
@@ -476,7 +488,13 @@ def choose_random_artist_tracks(
         album_cache_lock,
         album_cache_ttl_days,
         album_cache_stats,
+        album_fetch_budget,
     )
+    if not albums:
+        # Album list not cached yet and this run's budget is spent, or the
+        # artist has no releases in this market: use search instead.
+        return search_artist_tracks(
+            spotify, artist, count=count, market=market, limit=search_results, exclude_ids=exclude_ids)
 
     attempts = 0
     while attempts < album_attempts:
@@ -513,6 +531,12 @@ def choose_random_artist_tracks(
             if len(selected_tracks) >= count:
                 return selected_tracks
 
+    if len(selected_tracks) < count:
+        # Releases ran out of fresh tracks: top up from search.
+        extra = search_artist_tracks(
+            spotify, artist, count=count, market=market, limit=search_results,
+            exclude_ids=(exclude_ids or set()) | seen_track_ids)
+        selected_tracks += [t for t in extra if t.get("id") not in seen_track_ids][:count - len(selected_tracks)]
     return selected_tracks
 
 
@@ -529,6 +553,7 @@ async def get_random_artist_tracks(
     album_cache_ttl_days=30,
     album_cache_stats=None,
     exclude_ids=None,
+    album_fetch_budget=None,
 ):
     """
     Fetches a number of random tracks for a given artist asynchronously.
@@ -548,6 +573,7 @@ async def get_random_artist_tracks(
             album_cache_ttl_days,
             album_cache_stats,
             exclude_ids,
+            album_fetch_budget,
         )
     except Exception as e:
         if isinstance(e, SpotifyException):
@@ -863,6 +889,13 @@ def parse_arguments():
         help=f"Comma-separated HTTP status codes Spotipy should retry; default: {DEFAULT_STATUS_FORCELIST}",
     )
     parser.add_argument(
+        "--album-fetch-budget",
+        type=int,
+        default=None,
+        help="Albums mode: max uncached album lists to fetch per run; other artists use search "
+             "(default: no limit)",
+    )
+    parser.add_argument(
         "--history-file",
         default=None,
         help="JSON file remembering recently played tracks (enables no-repeat mode)",
@@ -952,6 +985,10 @@ async def main():
 
     if args.search_results < 1 or args.search_results > 10:
         logger.error("--search-results must be between 1 and 10")
+        sys.exit(1)
+
+    if args.album_fetch_budget is not None and args.album_fetch_budget < 0:
+        logger.error("--album-fetch-budget must be at least 0")
         sys.exit(1)
 
     if args.album_cache_ttl_days < 0:
@@ -1105,6 +1142,8 @@ async def main():
         exclude_ids |= current_ids
         logger.info(f"Avoiding {len(exclude_ids)} recently played track(s)")
 
+    album_fetch_budget = (
+        {"left": args.album_fetch_budget} if args.album_fetch_budget is not None else None)
     album_cache = {}
     album_cache_lock = threading.Lock()
     album_cache_stats = {"hits": 0, "misses": 0}
@@ -1134,6 +1173,7 @@ async def main():
             args.album_cache_ttl_days,
             album_cache_stats,
             exclude_ids,
+            album_fetch_budget,
         )))
 
     for _ in range(min(args.concurrency, len(followed_artists))):
@@ -1174,6 +1214,7 @@ async def main():
         logger.info(
             f"Album cache: {album_cache_stats['hits']} hit(s), "
             f"{album_cache_stats['misses']} miss(es)"
+            + (f", fetch budget left {album_fetch_budget['left']}" if album_fetch_budget else "")
         )
         await asyncio.to_thread(save_album_cache, args.album_cache_file, album_cache)
 
