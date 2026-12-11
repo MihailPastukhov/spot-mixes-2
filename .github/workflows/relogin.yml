@@ -8,6 +8,10 @@ name: "Re-login to Spotify"
 on:
   workflow_dispatch:
     inputs:
+      member:
+        description: "Family member id from family.json (empty = you)"
+        required: false
+        default: ""
       redirect_url:
         description: "Empty = send me the login link. Otherwise paste the whole address from the browser (http://127.0.0.1:8888/callback?code=...)"
         required: false
@@ -34,6 +38,8 @@ jobs:
       - name: Re-login
         env:
           REDIRECT_URL: ${{ inputs.redirect_url }}
+          MEMBER: ${{ inputs.member }}
+          ALL_SECRETS: ${{ toJSON(secrets) }}
           SPOTIPY_CLIENT_ID: ${{ secrets.SPOTIPY_CLIENT_ID }}
           SPOTIPY_CLIENT_SECRET: ${{ secrets.SPOTIPY_CLIENT_SECRET }}
           GH_PAT: ${{ secrets.GH_PAT }}

@@ -3,6 +3,10 @@ name: build-playlist (shared)
 on:
   workflow_call:
     inputs:
+      member:
+        description: "Family member id from family.json; empty = the repository owner"
+        type: string
+        default: ""
       artist_source:
         description: "followed | liked | both"
         type: string
@@ -31,6 +35,10 @@ on:
         description: "Don't repeat tracks played within this many days (0 = off)"
         type: number
         default: 7
+      public:
+        description: "Create the playlist as public (needed to share it with others)"
+        type: boolean
+        default: true
       min_playlist_age_hours:
         description: "Skip if the playlist was rebuilt more recently than this (0 = always rebuild)"
         type: number
@@ -47,6 +55,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       GH_PAT: ${{ secrets.GH_PAT }}
       ARTIST_SOURCE: ${{ inputs.artist_source }}
+      MEMBER: ${{ inputs.member }}
       PLAYLIST_NAME: ${{ inputs.playlist_name }}
     steps:
       # Plain git clone: works for SHA-1 and SHA-256 repositories alike.
@@ -63,13 +72,14 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .state
-          key: state-${{ inputs.artist_source }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: state-${{ inputs.artist_source }}-
+          key: state-${{ inputs.member || 'me' }}-${{ inputs.artist_source }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-${{ inputs.member || 'me' }}-${{ inputs.artist_source }}-
 
       - name: Restore Spotify login
         id: restore
         env:
-          TOKEN_CACHE: ${{ secrets.SPOTIFY_TOKEN_CACHE }}
+          # Owner: SPOTIFY_TOKEN_CACHE, family member anna: SPOTIFY_TOKEN_CACHE_ANNA
+          TOKEN_CACHE: ${{ inputs.member == '' && secrets.SPOTIFY_TOKEN_CACHE || secrets[format('SPOTIFY_TOKEN_CACHE_{0}', inputs.member)] }}
         run: python3 ci/automation.py restore
 
       - name: Rebuild "${{ inputs.playlist_name }}"
@@ -93,14 +103,14 @@ jobs:
             --album-fetch-budget ${{ inputs.album_fetch_budget }} \
             --album-attempts 2 \
             --history-days ${{ inputs.history_days }} \
-            --public < /dev/null 2>&1 | tee run.log
+            ${{ inputs.public && '--public' || '' }} < /dev/null 2>&1 | tee run.log
 
       - name: Save mix memory
         if: always() && hashFiles('.state/**') != ''
         uses: actions/cache/save@v4
         with:
           path: .state
-          key: state-${{ inputs.artist_source }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: state-${{ inputs.member || 'me' }}-${{ inputs.artist_source }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save refreshed Spotify login
         if: always() && steps.restore.outcome == 'success'

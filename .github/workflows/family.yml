@@ -1,0 +1,58 @@
+name: "Mix: Family"
+
+# One "Mix · Both" playlist in each family member's own Spotify account.
+# Members are listed in family.json; each needs a one-time login
+# (Re-login to Spotify with the member field filled in).
+
+on:
+  schedule:
+    - cron: "47 4 * * *"   # nightly (~05:47 Warsaw in winter), after your mixes
+    - cron: "47 7 * * *"   # safety retry: only rebuilds if the nightly run failed
+  workflow_dispatch:
+    inputs:
+      member:
+        description: "Only this member (id from family.json); empty = everyone"
+        required: false
+        default: ""
+
+concurrency:
+  group: spotify-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  members:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+      count: ${{ steps.list.outputs.count }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: list
+        env:
+          ONLY_MEMBER: ${{ inputs.member }}
+        run: python3 ci/automation.py family-matrix
+
+  mix:
+    needs: members
+    if: needs.members.outputs.count != '0'
+    strategy:
+      fail-fast: false
+      max-parallel: 1   # one at a time: all mixes share one Spotify request quota
+      matrix:
+        member: ${{ fromJSON(needs.members.outputs.matrix) }}
+    uses: ./.github/workflows/_build.yml
+    secrets: inherit
+    with:
+      member: ${{ matrix.member.id }}
+      artist_source: both
+      playlist_name: "Mix · Both"
+      tracks_per_artist: 2
+      max_tracks: 150
+      album_fetch_budget: 15
+      public: false   # it's in their own library; no need to show it on their profile
+      min_playlist_age_hours: ${{ github.event_name == 'schedule' && 20 || 0 }}
