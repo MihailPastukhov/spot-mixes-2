@@ -25,10 +25,10 @@ import threading
 import time
 
 import spotipy
-
-from mix_tools import arrange_tracks
 from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOAuth
+
+from mix_tools import arrange_tracks
 
 
 logger = logging.getLogger(__name__)
