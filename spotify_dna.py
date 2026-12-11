@@ -28,6 +28,8 @@ import spotipy
 from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOAuth
 
+from mix_tools import arrange_tracks
+
 
 logger = logging.getLogger(__name__)
 
@@ -1088,6 +1090,8 @@ async def main():
 
     if args.max_tracks:
         all_tracks = all_tracks[:args.max_tracks]
+
+    all_tracks = arrange_tracks(all_tracks)
 
     if all_tracks:
         track_uris = [track["uri"] for track in all_tracks]
