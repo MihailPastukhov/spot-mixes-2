@@ -1,11 +1,12 @@
 # spot-mixes-2
 
-Два плейлиста в Spotify, которые сами обновляются каждую ночь через GitHub Actions. Сервер не нужен.
+Три плейлиста в Spotify, которые сами обновляются каждую ночь через GitHub Actions. Сервер не нужен.
 
 | Плейлист | Откуда артисты | Workflow | Сборка (Варшава, зима) |
 | --- | --- | --- | --- |
 | **Mix · Liked Songs** | все артисты из «Любимых треков» | `liked.yml` | ~04:17, повтор ~07:17 |
 | **Mix · Following** | артисты, на которых вы подписаны | `following.yml` | ~04:47, повтор ~07:47 |
+| **Mix · Both** | подписки и любимые вместе | `both.yml` | ~05:17, повтор ~08:17 |
 
 От каждого артиста берутся 3 случайных трека, всего до 200. Плейлисты публичные, поэтому их видно в семейной группе и в Android Auto.
 
@@ -72,7 +73,7 @@
 Вход можно выполнить и с компьютера: `login.ps1` (Windows, без Python) или `uv run login.py`. Скрипт выведет текст для секрета `SPOTIFY_TOKEN_CACHE`.
 
 ### 4. Первый запуск
-**Actions → Mix: Liked Songs → Run workflow**, затем то же для **Mix: Following** и **Health check**.
+**Actions → Mix: Liked Songs → Run workflow**, затем то же для **Mix: Following**, **Mix: Both** и **Health check**.
 
 ---
 
@@ -82,7 +83,7 @@
 
 ## Настройки
 
-`liked.yml` / `following.yml`, блок `with:`:
+`liked.yml` / `following.yml` / `both.yml`, блок `with:`:
 
 ```yaml
 artist_source: liked        # followed | liked | both
@@ -106,7 +107,7 @@ album_fetch_budget: 30      # сколько новых артистов за н
 | `tests/` | тесты: запускаются на каждом pull request (workflow **Tests**) |
 | `ci/automation.py` | токены, повторный вход, напоминания, задачи о сбоях |
 | `.github/workflows/_build.yml` | общий шаг сборки |
-| `liked.yml`, `following.yml` | расписание двух миксов |
+| `liked.yml`, `following.yml`, `both.yml` | расписание трёх миксов |
 | `relogin.yml` | вход с телефона |
 | `health.yml` | ежедневная проверка сроков |
 | `login.ps1`, `login.py` | вход с компьютера |

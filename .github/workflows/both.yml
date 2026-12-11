@@ -1,0 +1,26 @@
+name: "Mix: Both"
+
+on:
+  schedule:
+    - cron: "17 4 * * *"   # nightly build (~05:17 Warsaw in winter), after the other two mixes
+    - cron: "17 7 * * *"   # safety retry: only rebuilds if the nightly run failed
+  workflow_dispatch:
+
+concurrency:
+  group: spotify-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  both:
+    uses: ./.github/workflows/_build.yml
+    secrets: inherit
+    with:
+      artist_source: both
+      playlist_name: "Mix · Both"
+      # Scheduled runs skip if the playlist is fresher than 20h (so the retry is a no-op
+      # after a good night). Manual runs always rebuild.
+      min_playlist_age_hours: ${{ github.event_name == 'schedule' && 20 || 0 }}
