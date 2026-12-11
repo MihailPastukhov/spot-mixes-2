@@ -49,3 +49,10 @@ def test_member_token_and_cache_are_per_person():
     build = open(".github/workflows/_build.yml", encoding="utf-8").read()
     assert "SPOTIFY_TOKEN_CACHE_{0}" in build
     assert build.count("state-${{ inputs.member || 'me' }}") == 3
+
+
+def test_family_playlists_are_private_owner_ones_public():
+    assert load("family.yml")["jobs"]["mix"]["with"]["public"] is False
+    for file in MIXES:
+        assert "public" not in next(iter(load(file)["jobs"].values()))["with"]  # default true
+    assert load("_build.yml")[True]["workflow_call"]["inputs"]["public"]["default"] is True

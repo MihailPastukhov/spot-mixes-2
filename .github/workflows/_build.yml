@@ -35,6 +35,10 @@ on:
         description: "Don't repeat tracks played within this many days (0 = off)"
         type: number
         default: 7
+      public:
+        description: "Create the playlist as public (needed to share it with others)"
+        type: boolean
+        default: true
       min_playlist_age_hours:
         description: "Skip if the playlist was rebuilt more recently than this (0 = always rebuild)"
         type: number
@@ -99,7 +103,7 @@ jobs:
             --album-fetch-budget ${{ inputs.album_fetch_budget }} \
             --album-attempts 2 \
             --history-days ${{ inputs.history_days }} \
-            --public < /dev/null 2>&1 | tee run.log
+            ${{ inputs.public && '--public' || '' }} < /dev/null 2>&1 | tee run.log
 
       - name: Save mix memory
         if: always() && hashFiles('.state/**') != ''

@@ -54,4 +54,5 @@ jobs:
       tracks_per_artist: 2
       max_tracks: 150
       album_fetch_budget: 15
+      public: false   # it's in their own library; no need to show it on their profile
       min_playlist_age_hours: ${{ github.event_name == 'schedule' && 20 || 0 }}
