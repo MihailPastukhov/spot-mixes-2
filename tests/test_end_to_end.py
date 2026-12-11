@@ -56,3 +56,18 @@ def test_without_history_still_avoids_yesterday(account, monkeypatch):
     first = set(account.playlist_track_ids())
     run(monkeypatch, "--tracks-per-artist", "2", "--max-tracks", "40")
     assert not first & set(account.playlist_track_ids())
+
+
+def test_albums_mode_with_budget_and_history(account, monkeypatch):
+    state = account.tmp / ".state"
+    common = ["--track-source", "albums", "--album-cache-file", str(state / "albums.json"),
+              "--album-fetch-budget", "10", "--history-file", str(state / "h.json"),
+              "--tracks-per-artist", "2", "--max-tracks", "40"]
+    days = []
+    for _ in range(3):
+        run(monkeypatch, *common)
+        ids = account.playlist_track_ids()
+        assert len(ids) == 40 and consecutive_same_artist(ids) == 0
+        days.append(set(ids))
+    assert not days[1] & days[0] and not days[2] & (days[0] | days[1])
+    assert account.calls["artist_albums"] <= 30  # budget 10 per run

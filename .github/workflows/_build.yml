@@ -19,6 +19,14 @@ on:
       market:
         type: string
         default: PL
+      track_source:
+        description: "albums (deeper cuts, cached) | search (hits-leaning, fewer requests)"
+        type: string
+        default: albums
+      album_fetch_budget:
+        description: "Albums mode: new artists whose album list may be fetched per run; the rest use search"
+        type: number
+        default: 30
       history_days:
         description: "Don't repeat tracks played within this many days (0 = off)"
         type: number
@@ -50,7 +58,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet spotipy==2.26.0
 
-      # Mix memory (recently played tracks) survives between runs in the Actions cache.
+      # Mix memory (recently played tracks, album lists) survives between runs in the Actions cache.
       - name: Restore mix memory
         uses: actions/cache/restore@v4
         with:
@@ -80,6 +88,9 @@ jobs:
             --market "${{ inputs.market }}" \
             --min-playlist-age-hours ${{ inputs.min_playlist_age_hours }} \
             --history-file ".state/history-$ARTIST_SOURCE.json" \
+            --track-source "${{ inputs.track_source }}" \
+            --album-cache-file ".state/albums.json" \
+            --album-fetch-budget ${{ inputs.album_fetch_budget }} \
             --history-days ${{ inputs.history_days }} \
             --public < /dev/null 2>&1 | tee run.log
 
