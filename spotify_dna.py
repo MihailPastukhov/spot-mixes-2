@@ -15,6 +15,7 @@ import argparse
 import asyncio
 from collections import Counter
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 import json
 import logging
 import os
@@ -28,7 +29,7 @@ import spotipy
 from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOAuth
 
-from mix_tools import arrange_tracks
+from mix_tools import SOURCE_LABELS, arrange_tracks, build_description
 
 
 logger = logging.getLogger(__name__)
@@ -648,6 +649,25 @@ def get_or_create_playlist(spotify, user_id, name, description, public=False):
     return playlist, False
 
 
+def update_description(spotify, playlist, args, tracks):
+    """
+    Writes 'Обновлено 11.12 · N треков · M артистов' to the playlist. A failure
+    here only logs a warning: the tracks are already in place.
+    """
+    try:
+        when = datetime.now(ZoneInfo(args.timezone))
+        description = build_description(args.artist_source, tracks, when)
+        spotify_call(
+            "PUT /v1/playlists/{playlist_id}",
+            spotify.playlist_change_details,
+            playlist["id"],
+            description=description,
+        )
+        logger.info(f"Description: {description}")
+    except Exception as e:
+        logger.warning(f"Couldn't update playlist description: {e}")
+
+
 def get_playlist_age_hours(spotify, playlist_id):
     """
     Returns hours since the playlist's tracks were last added, or None if
@@ -798,6 +818,11 @@ def parse_arguments():
         help=f"Comma-separated HTTP status codes Spotipy should retry; default: {DEFAULT_STATUS_FORCELIST}",
     )
     parser.add_argument(
+        "--timezone",
+        default="Europe/Warsaw",
+        help="Time zone for the 'updated' date in the playlist description",
+    )
+    parser.add_argument(
         "--artist-source",
         choices=("followed", "liked", "both"),
         default="followed",
@@ -932,14 +957,7 @@ async def main():
 
     user_id = user["id"]
     logger.info(f"Authenticated as: {user.get('display_name') or user_id}")
-    source_label = {
-        "followed": "followed artists",
-        "liked": "artists from my Liked Songs",
-        "both": "followed artists and artists from my Liked Songs",
-    }[args.artist_source]
-    description = (
-        f"Auto-updated daily: random tracks from my {source_label}."
-    )
+    description = f"Обновляется каждый день · {SOURCE_LABELS[args.artist_source]}"
     logger.info(f"Looking for playlist: {args.playlist_name}")
     try:
         playlist, exists = await asyncio.to_thread(
@@ -1108,6 +1126,7 @@ async def main():
                 exit_after_rate_limit(e)
             exit_after_spotify_api_error(e)
         logger.info(f"\nDone! Added {len(track_uris)} tracks to playlist '{playlist['name']}'")
+        await asyncio.to_thread(update_description, spotify, playlist, args, all_tracks)
     else:
         logger.info("No tracks found to add to the playlist.")
 
