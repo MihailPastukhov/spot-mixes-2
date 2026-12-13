@@ -4,10 +4,8 @@ name: "Mix: Family"
 # Members are listed in family.json; each needs a one-time login
 # (Re-login to Spotify with the member field filled in).
 
+# Manual rebuild. The nightly build runs from nightly.yml.
 on:
-  schedule:
-    - cron: "47 4 * * *"   # nightly (~05:47 Warsaw in winter), after your mixes
-    - cron: "47 7 * * *"   # safety retry: only rebuilds if the nightly run failed
   workflow_dispatch:
     inputs:
       member:
@@ -52,7 +50,7 @@ jobs:
       artist_source: both
       playlist_name: "Mix · Both"
       tracks_per_artist: 2
-      max_tracks: 150
-      album_fetch_budget: 15
+      max_tracks: 80
+      max_requests: 120
+      album_fetch_budget: 10
       public: false   # it's in their own library; no need to show it on their profile
-      min_playlist_age_hours: ${{ github.event_name == 'schedule' && 20 || 0 }}

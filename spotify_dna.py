@@ -69,6 +69,15 @@ def record_api_request(endpoint):
         api_request_counts[endpoint] += 1
 
 
+def total_api_requests():
+    with api_request_counts_lock:
+        return sum(api_request_counts.values())
+
+
+# Requests kept back for writing the playlist (replace + adds + description).
+WRITE_RESERVE = 6
+
+
 def log_api_request_summary():
     """
     Logs counted Spotify API requests by endpoint.
@@ -889,6 +898,13 @@ def parse_arguments():
         help=f"Comma-separated HTTP status codes Spotipy should retry; default: {DEFAULT_STATUS_FORCELIST}",
     )
     parser.add_argument(
+        "--max-requests",
+        type=int,
+        default=None,
+        help="Stop looking for tracks after about this many Spotify requests and build the "
+             "playlist from what was found (the Development Mode quota is shared by all mixes)",
+    )
+    parser.add_argument(
         "--album-fetch-budget",
         type=int,
         default=None,
@@ -985,6 +1001,10 @@ async def main():
 
     if args.search_results < 1 or args.search_results > 10:
         logger.error("--search-results must be between 1 and 10")
+        sys.exit(1)
+
+    if args.max_requests is not None and args.max_requests < 20:
+        logger.error("--max-requests must be at least 20")
         sys.exit(1)
 
     if args.album_fetch_budget is not None and args.album_fetch_budget < 0:
@@ -1154,7 +1174,14 @@ async def main():
     pending_tasks = set()
     artist_iterator = iter(followed_artists)
 
+    budget_note = {"stopped": False}
+
     def schedule_next_artist():
+        if args.max_requests and total_api_requests() >= args.max_requests - WRITE_RESERVE:
+            # Spotify's Development Mode quota is shared by every mix: stop
+            # looking for more tracks and build the playlist from what we have.
+            budget_note["stopped"] = True
+            return
         try:
             artist = next(artist_iterator)
         except StopIteration:
@@ -1218,6 +1245,12 @@ async def main():
         )
         await asyncio.to_thread(save_album_cache, args.album_cache_file, album_cache)
 
+    if budget_note["stopped"]:
+        logger.info(
+            f"Request budget reached ({total_api_requests()} of {args.max_requests}); "
+            f"building the mix from {len(all_tracks)} track(s) found so far"
+        )
+
     random.shuffle(all_tracks)
 
     if args.max_tracks:
@@ -1241,6 +1274,8 @@ async def main():
             exit_after_spotify_api_error(e)
         logger.info(f"\nDone! Added {len(track_uris)} tracks to playlist '{playlist['name']}'")
         await asyncio.to_thread(update_description, spotify, playlist, args, all_tracks)
+        logger.info(f"Spotify requests used: {total_api_requests()}"
+                    + (f" of {args.max_requests}" if args.max_requests else ""))
         if args.history_file:
             history = update_history(
                 history, [t.get("id") for t in all_tracks], time.time(), max(args.history_days, 1))

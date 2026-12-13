@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 import pytest
@@ -14,6 +15,7 @@ def fam(monkeypatch, tmp_path):
     monkeypatch.setattr(a, "set_secret", fake.set_secret)
     monkeypatch.setattr(a, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(a, "ORIG", tmp_path / "orig")
+    monkeypatch.setattr(a, "LOGIN_MISSING", tmp_path / "login-missing")
     monkeypatch.setattr(a, "REPO", "me/repo")
     monkeypatch.setattr(a, "OWNER", "me")
     family = tmp_path / "family.json"
@@ -166,3 +168,35 @@ def test_failure_report_for_member(fam, monkeypatch, tmp_path):
     a.cmd_report_failure()
     body = next(iter(fam.issues.values()))
     assert "User Management" in body and "mix-failed-anna-both" in body
+
+
+def test_quota_failure_is_recognised(fam, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(a, "LOGIN_MISSING", tmp_path / "missing")
+    (tmp_path / "run.log").write_text(
+        "Spotify Development Mode quota exceeded on GET /v1/artists/{artist_id}/albums (x).")
+    monkeypatch.setenv("MEMBER", "anna")
+    monkeypatch.setenv("ARTIST_SOURCE", "both")
+    a.cmd_report_failure()
+    body = next(iter(fam.issues.values()))
+    assert "лимит запросов" in body and "Неизвестная" not in body
+
+
+def test_missing_login_does_not_open_duplicate_issue(fam, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    marker = tmp_path / "missing"
+    monkeypatch.setattr(a, "LOGIN_MISSING", marker)
+    monkeypatch.setenv("MEMBER", "oleg")
+    monkeypatch.setenv("TOKEN_CACHE", "")
+    assert a.cmd_restore() == 1 and marker.exists()
+    a.cmd_report_failure()
+    assert fam.issues == {}
+
+
+def test_failure_issue_login_link_has_client_id(fam, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(a, "LOGIN_MISSING", tmp_path / "missing")
+    (tmp_path / "run.log").write_text("spotipy.oauth2.SpotifyOauthError: invalid_grant")
+    monkeypatch.setenv("MEMBER", "anna")
+    a.cmd_report_failure()
+    assert "client_id=cid" in next(iter(fam.issues.values()))

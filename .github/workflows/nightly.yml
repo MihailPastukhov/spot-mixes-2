@@ -1,0 +1,95 @@
+name: "Nightly mixes"
+
+# Builds every mix one after another, in a fixed order, so they share
+# Spotify's daily request quota (one per developer account) fairly:
+#   Liked Songs -> Following -> family members -> Both
+# GitHub often starts scheduled runs late, so there are three tries a night;
+# a mix rebuilt in the last 12 hours is skipped (that costs ~5 requests).
+#
+# Per-mix size and request budgets live here. Rough total per night:
+# 3 x 200 + 2 x 120 = 840 requests, under the (unpublished) ~1000/day quota.
+
+on:
+  schedule:
+    - cron: "7 23 * * *"   # ~00:07 Warsaw (winter)
+    - cron: "7 2 * * *"    # ~03:07, retry
+    - cron: "7 5 * * *"    # ~06:07, retry
+  workflow_dispatch:
+
+concurrency:
+  group: spotify-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  liked:
+    uses: ./.github/workflows/_build.yml
+    secrets: inherit
+    with:
+      artist_source: liked
+      playlist_name: "Mix · Liked Songs"
+      max_tracks: 120
+      max_requests: 200
+      album_fetch_budget: 15
+      min_playlist_age_hours: ${{ github.event_name == 'schedule' && 12 || 0 }}
+
+  following:
+    needs: liked
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/_build.yml
+    secrets: inherit
+    with:
+      artist_source: followed
+      playlist_name: "Mix · Following"
+      max_tracks: 120
+      max_requests: 200
+      album_fetch_budget: 15
+      min_playlist_age_hours: ${{ github.event_name == 'schedule' && 12 || 0 }}
+
+  members:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+      count: ${{ steps.list.outputs.count }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: list
+        run: python3 ci/automation.py family-matrix
+
+  family:
+    needs: [following, members]
+    if: ${{ !cancelled() && needs.members.outputs.count != '0' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        member: ${{ fromJSON(needs.members.outputs.matrix) }}
+    uses: ./.github/workflows/_build.yml
+    secrets: inherit
+    with:
+      member: ${{ matrix.member.id }}
+      artist_source: both
+      playlist_name: "Mix · Both"
+      tracks_per_artist: 2
+      max_tracks: 80
+      max_requests: 120
+      album_fetch_budget: 10
+      public: false
+      min_playlist_age_hours: ${{ github.event_name == 'schedule' && 12 || 0 }}
+
+  both:
+    needs: family
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/_build.yml
+    secrets: inherit
+    with:
+      artist_source: both
+      playlist_name: "Mix · Both"
+      max_tracks: 120
+      max_requests: 200
+      album_fetch_budget: 15
+      min_playlist_age_hours: ${{ github.event_name == 'schedule' && 12 || 0 }}

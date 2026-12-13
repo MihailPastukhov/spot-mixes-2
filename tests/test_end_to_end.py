@@ -71,3 +71,18 @@ def test_albums_mode_with_budget_and_history(account, monkeypatch):
         days.append(set(ids))
     assert not days[1] & days[0] and not days[2] & (days[0] | days[1])
     assert account.calls["artist_albums"] <= 30  # budget 10 per run
+
+
+def test_request_budget_builds_smaller_mix_instead_of_failing(account, monkeypatch):
+    dna.api_request_counts.clear()
+    run(monkeypatch, "--tracks-per-artist", "2", "--max-tracks", "60", "--max-requests", "25")
+    ids = account.playlist_track_ids()
+    assert 0 < len(ids) < 60
+    assert dna.total_api_requests() <= 25 + 2  # budget + in-flight artist
+    assert next(iter(account.descriptions.values())).startswith("Обновлено ")
+
+
+def test_tiny_request_budget_rejected(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["x", "--max-requests", "5"])
+    with pytest.raises(SystemExit):
+        asyncio.run(dna.main())
