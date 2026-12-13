@@ -36,6 +36,7 @@ WARN_DAYS = 30
 NOTIFY_DAYS = {30, 14, 7, 3, 2, 1}
 
 CACHE = Path.home() / ".spotify-dna-cache"
+LOGIN_MISSING = Path.home() / ".spotify-login-missing"
 ORIG = Path.home() / ".spotify-dna-cache.orig"
 REDIRECT_URI = "http://127.0.0.1:8888/callback"
 SECRET_PREFIX = "SPOTIFY_TOKEN_CACHE"
@@ -82,7 +83,7 @@ def fmt_date(ts):
 
 def required_scopes():
     """Reads SCOPES from spotify_dna.py so the two never drift apart."""
-    text = Path("spotify_dna.py").read_text(encoding="utf-8")
+    text = (Path(__file__).resolve().parent.parent / "spotify_dna.py").read_text(encoding="utf-8")
     block = re.search(r"SCOPES\s*=\s*\((.*?)\)", text, re.S).group(1)
     return set(" ".join(re.findall(r'"([^"]*)"', block)).split())
 
@@ -316,6 +317,7 @@ def cmd_restore():
     name = secret_name(member)
     raw = os.environ.get("TOKEN_CACHE", "")
     if not raw.strip():
+        LOGIN_MISSING.write_text(name)
         error(f"Secret {name} is missing. Run 'Re-login to Spotify'"
               + (f" with member={member}." if member else "."))
         return 1
@@ -575,13 +577,23 @@ def cmd_report_failure():
     who = f" ({display_name(member)})" if member else ""
     run_url = f"{REPO_URL}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
     log_text = Path("run.log").read_text(errors="replace") if Path("run.log").exists() else ""
+    if LOGIN_MISSING.exists():
+        # The login issue (opened by the Health check) already says what to do.
+        log(f"{LOGIN_MISSING.read_text()} is missing; not opening a duplicate failure issue.")
+        return 0
+    lowered = log_text.lower()
     if not log_text:
         reason = "Не удалось восстановить вход в Spotify (сборка даже не началась)."
         fix = relogin_instructions(member)
     elif "invalid_grant" in log_text or "invalid_client" in log_text:
         reason = "Spotify не принял вход (истёк или отозван)."
         fix = relogin_instructions(member)
-    elif "429" in log_text or "rate limit" in log_text.lower() or "QUOTA_EXCEEDED" in log_text:
+    elif "quota exceeded" in lowered or "quota_exceeded" in lowered:
+        reason = "Закончился суточный лимит запросов Spotify (он общий на все миксы)."
+        fix = ("Проходит само: лимит восстанавливается примерно за сутки, следующая попытка — "
+               "по расписанию. Если повторяется каждый день, уменьшите `max_tracks` или "
+               "`max_requests` в `nightly.yml`.")
+    elif "429" in log_text or "rate limit" in lowered:
         reason = "Spotify временно ограничил запросы."
         fix = "Обычно проходит само — автоматический повтор будет через несколько часов."
     elif "403" in log_text and member:

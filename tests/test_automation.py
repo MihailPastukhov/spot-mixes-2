@@ -60,6 +60,7 @@ def gh(monkeypatch, tmp_path):
     monkeypatch.setattr(a, "set_secret", fake.set_secret)
     monkeypatch.setattr(a, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(a, "ORIG", tmp_path / "orig")
+    monkeypatch.setattr(a, "LOGIN_MISSING", tmp_path / "login-missing")
     monkeypatch.setattr(a, "REPO", "me/repo")
     monkeypatch.setattr(a, "OWNER", "me")
     monkeypatch.setenv("SPOTIPY_CLIENT_ID", "cid")

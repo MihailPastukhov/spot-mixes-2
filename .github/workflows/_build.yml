@@ -27,6 +27,10 @@ on:
         description: "albums (deeper cuts, cached) | search (hits-leaning, fewer requests)"
         type: string
         default: albums
+      max_requests:
+        description: "Spotify request budget for this mix (0 = no limit); the quota is shared by all mixes"
+        type: number
+        default: 0
       album_fetch_budget:
         description: "Albums mode: new artists whose album list may be fetched per run; the rest use search"
         type: number
@@ -102,6 +106,7 @@ jobs:
             --album-cache-file ".state/albums.json" \
             --album-fetch-budget ${{ inputs.album_fetch_budget }} \
             --album-attempts 2 \
+            ${{ inputs.max_requests > 0 && format('--max-requests {0}', inputs.max_requests) || '' }} \
             --history-days ${{ inputs.history_days }} \
             ${{ inputs.public && '--public' || '' }} < /dev/null 2>&1 | tee run.log
 
@@ -118,6 +123,8 @@ jobs:
 
       - name: Report problem
         if: failure()
+        env:
+          SPOTIPY_CLIENT_ID: ${{ secrets.SPOTIPY_CLIENT_ID }}   # for the login link
         run: python3 ci/automation.py report-failure
 
       - name: Clear old problem report
