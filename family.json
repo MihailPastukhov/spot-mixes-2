@@ -1,6 +1,5 @@
 {
   "members": [
-    { "id": "jane", "name": "Женя" },
-    { "id": "ksu", "name": "Ксюша" }
+    { "id": "jane", "name": "Женя" }
   ]
 }
