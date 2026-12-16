@@ -650,15 +650,23 @@ def fetch_liked_song_artists(spotify, limit=50):
 
 def fetch_artists_by_source(spotify, source):
     """
-    Returns artists from followed artists, Liked Songs, or both.
+    Returns artists from followed artists, Liked Songs, or both, and logs
+    where they came from (so "both" isn't mistaken for followed only).
     """
-    if source == "followed":
-        return fetch_all_followed_artists(spotify)
-    if source == "liked":
-        return fetch_liked_song_artists(spotify)
-    merged = {a["id"]: a for a in fetch_all_followed_artists(spotify)}
-    for artist in fetch_liked_song_artists(spotify):
+    followed = fetch_all_followed_artists(spotify) if source in ("followed", "both") else []
+    liked = fetch_liked_song_artists(spotify) if source in ("liked", "both") else []
+    merged = {}
+    for artist in followed + liked:
         merged.setdefault(artist["id"], artist)
+    parts = []
+    if source in ("followed", "both"):
+        parts.append(f"{len(followed)} followed")
+    if source in ("liked", "both"):
+        parts.append(f"{len(liked)} from Liked Songs")
+    overlap = len(followed) + len(liked) - len(merged)
+    logger.info(f"Artists: {' + '.join(parts)}"
+                + (f" - {overlap} in both" if source == "both" else "")
+                + f" = {len(merged)} unique")
     return list(merged.values())
 
 
@@ -1105,7 +1113,7 @@ async def main():
                 log_api_request_summary()
             sys.exit(0)
 
-    logger.info("Fetching followed artists...")
+    logger.info(f"Fetching artists ({SOURCE_LABELS[args.artist_source]})...")
     try:
         followed_artists = await asyncio.to_thread(fetch_artists_by_source, spotify, args.artist_source)
     except SpotifyException as e:
@@ -1113,11 +1121,11 @@ async def main():
             exit_after_rate_limit(e)
         exit_after_spotify_api_error(e)
     if not followed_artists:
-        logger.error("No followed artists found")
+        logger.error("No artists found for this mix")
         sys.exit(1)
 
     total_followed_artists = len(followed_artists)
-    logger.info(f"Found {total_followed_artists} followed artists")
+    logger.info(f"Found {total_followed_artists} artists")
     random.shuffle(followed_artists)
 
     if args.max_tracks:
