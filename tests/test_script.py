@@ -44,12 +44,13 @@ class FakeBoth:
         return {"items": items, "next": None if offset + limit >= len(ids) else "x"}
 
 
-def test_both_source_counts_are_explained(caplog):
-    caplog.set_level("INFO")
+def test_both_source_counts_are_explained(monkeypatch):
+    # main() in other tests reconfigures logging, so capture logger.info directly.
+    lines = []
+    monkeypatch.setattr(dna.logger, "info", lambda msg, *a, **k: lines.append(msg))
     artists = dna.fetch_artists_by_source(FakeBoth(), "both")
     assert len(artists) == 300
-    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("Artists:"))
-    assert line == "Artists: 20 followed + 285 from Liked Songs - 5 in both = 300 unique"
+    assert "Artists: 20 followed + 285 from Liked Songs - 5 in both = 300 unique" in lines
 
 
 def test_followed_source_only_fetches_followed():
